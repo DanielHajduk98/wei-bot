@@ -222,7 +222,6 @@ class HeliosBot(commands.Bot):
         try:
             async with self.voice_lock:
                 await self.play_voice_wei(after.channel)
-                self.last_voice_monotonic = time.monotonic()
         except Exception:
             log.exception("welcome wei failed")
 
