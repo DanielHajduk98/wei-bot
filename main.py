@@ -70,10 +70,10 @@ def occupied_voice_channels(guild: discord.Guild) -> list[discord.VoiceChannel]:
 
 def _human_count(channel: discord.VoiceChannel, bot_id: int) -> int:
     humans = 0
-    for user_id, state in channel.voice_states.items():
+    for user_id in channel.voice_states:
         if user_id == bot_id:
             continue
-        member = state.member or channel.guild.get_member(user_id)
+        member = channel.guild.get_member(user_id)
         if member is not None and member.bot:
             continue
         humans += 1
