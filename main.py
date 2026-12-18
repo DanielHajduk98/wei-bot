@@ -4,19 +4,35 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import random
 import re
 import time
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from catalog import list_sounds, load_wei_texts, pick_fresh
+from catalog import list_sounds, load_wei_texts, pick_fresh, sound_file
 from config import Settings, load_settings
 from media import ffmpeg_executable, ffmpeg_ready
-from timing import voice_cadence
+from timing import (
+    SCHEDULED_SAD_GRACE_SECONDS,
+    SCHEDULED_SAD_HOUR,
+    SCHEDULED_SAD_MINUTE,
+    SCHEDULED_SAD_TRIGGER,
+    SCHEDULED_SAD_WEI_FILE,
+    VoiceCadence,
+    random_voice_due,
+    scheduled_play_counts_toward_limit,
+    seconds_until_clock,
+    should_fire_scheduled_sad_wei,
+    voice_cadence,
+    voice_marker_after_play,
+)
 
 log = logging.getLogger("helios")
 
@@ -49,6 +65,16 @@ def render_custom_emojis(text: str, emojis: dict[str, discord.Emoji]) -> str:
         return str(emoji)
 
     return CUSTOM_EMOJI.sub(replace, text)
+
+
+def voice_target_for(member: discord.Member | None, guild: discord.Guild) -> discord.VoiceChannel | None:
+    current = member.voice.channel if member and member.voice else None
+    if isinstance(current, discord.VoiceChannel):
+        return current
+    channels = occupied_voice_channels(guild)
+    if not channels:
+        return None
+    return random.choice(channels)
 
 
 def occupied_voice_channels(guild: discord.Guild) -> list[discord.VoiceChannel]:
@@ -116,18 +142,20 @@ class HeliosBot(commands.Bot):
         self.watched_present = False
         self.message_target = random.randint(settings.message_min, settings.message_max)
         self.ffmpeg = ffmpeg_executable(settings.ffmpeg_path)
-        self.tree.add_command(wei_command, guild=discord.Object(id=settings.guild_id))
+        register_guild_commands(self.tree, settings.guild_id)
         self.tree.error(on_tree_error)
 
     async def setup_hook(self) -> None:
         guild = discord.Object(id=self.settings.guild_id)
         try:
             synced = await self.tree.sync(guild=guild)
-            log.info("synced %s command(s)", len(synced))
+            names = ", ".join(sorted(command.name for command in synced))
+            log.info("synced %s command(s): %s", len(synced), names)
         except Exception:
             log.exception("command sync failed")
         self._tasks = [
             asyncio.create_task(self.voice_loop(), name="voice-wei"),
+            asyncio.create_task(self.sad_wei_loop(), name="sad-wei"),
         ]
 
     async def on_ready(self) -> None:
@@ -213,15 +241,16 @@ class HeliosBot(commands.Bot):
         if member.id not in self.settings.watched_user_ids:
             return
         self.sync_watched_presence(member.guild)
-        joined = before.channel is None and isinstance(after.channel, discord.VoiceChannel)
-        if not joined:
+        channel = after.channel
+        joined = before.channel is None and isinstance(channel, discord.VoiceChannel)
+        if not joined or not isinstance(channel, discord.VoiceChannel):
             return
         afk_id = member.guild.afk_channel.id if member.guild.afk_channel else None
-        if after.channel.id == afk_id:
+        if channel.id == afk_id:
             return
         try:
             async with self.voice_lock:
-                await self.play_voice_wei(after.channel)
+                await self.play_voice_wei(channel)
         except Exception:
             log.exception("welcome wei failed")
 
@@ -258,7 +287,7 @@ class HeliosBot(commands.Bot):
         await self.wait_until_ready()
         cadence = voice_cadence(self.settings.weis_per_hour)
         log.info(
-            "voice wei every %.0f min, at least %.0f min apart, %.0f%% chance (about %s/hour while people are in voice)",
+            "voice wei every %.0f min at any hour, at least %.0f min apart, %.0f%% chance (about %s/hour while people are in voice)",
             cadence.tick_seconds / 60,
             cadence.cooldown_seconds / 60,
             cadence.chance * 100,
@@ -267,9 +296,7 @@ class HeliosBot(commands.Bot):
         while not self.is_closed():
             try:
                 await asyncio.sleep(cadence.tick_seconds)
-                if time.monotonic() - self.last_voice_monotonic < cadence.cooldown_seconds:
-                    continue
-                if random.random() >= cadence.chance:
+                if not self._random_voice_due(cadence, roll=random.random()):
                     continue
                 guild = self.get_guild(self.settings.guild_id)
                 if guild is None:
@@ -283,15 +310,80 @@ class HeliosBot(commands.Bot):
                     continue
                 channel = random.choice(channels)
                 async with self.voice_lock:
-                    if time.monotonic() - self.last_voice_monotonic < cadence.cooldown_seconds:
+                    if not self._random_voice_due(cadence, roll=0.0):
                         continue
                     await self.play_voice_wei(channel)
-                    self.last_voice_monotonic = time.monotonic()
+                    self.note_voice_play("voice-wei")
             except asyncio.CancelledError:
                 raise
             except Exception:
                 log.exception("voice wei failed")
                 await asyncio.sleep(60)
+
+    def _clock(self) -> datetime:
+        return datetime.now(ZoneInfo(self.settings.timezone))
+
+    def note_voice_play(self, trigger: str) -> None:
+        """Move the hourly cooldown marker. The 23:00 sad wei leaves it alone."""
+        self.last_voice_monotonic = voice_marker_after_play(
+            self.last_voice_monotonic,
+            time.monotonic(),
+            counts_toward_limit=scheduled_play_counts_toward_limit(trigger),
+        )
+
+    def _random_voice_due(self, cadence: VoiceCadence, roll: float) -> bool:
+        return random_voice_due(
+            self._clock(),
+            since_last=time.monotonic() - self.last_voice_monotonic,
+            cadence=cadence,
+            roll=roll,
+        )
+
+    async def sad_wei_loop(self) -> None:
+        """Play from-1m04.mp3 at 23:00. This play is outside the hourly voice budget."""
+        await self.wait_until_ready()
+        log.info(
+            "sad wei at %02d:%02d %s plays %s and does not count toward the %s/hour limit",
+            SCHEDULED_SAD_HOUR,
+            SCHEDULED_SAD_MINUTE,
+            self.settings.timezone,
+            SCHEDULED_SAD_WEI_FILE,
+            self.settings.weis_per_hour,
+        )
+        while not self.is_closed():
+            try:
+                now = self._clock()
+                if should_fire_scheduled_sad_wei(
+                    now,
+                    since_last=time.monotonic() - self.last_voice_monotonic,
+                    cadence=voice_cadence(self.settings.weis_per_hour),
+                ):
+                    await self.play_scheduled_sad_wei()
+                    await asyncio.sleep(SCHEDULED_SAD_GRACE_SECONDS + 1)
+                    continue
+                delay = seconds_until_clock(now, SCHEDULED_SAD_HOUR, SCHEDULED_SAD_MINUTE)
+                log.info("next sad wei in %.0f min", delay / 60)
+                await asyncio.sleep(delay)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("sad wei schedule failed")
+                await asyncio.sleep(SCHEDULED_SAD_GRACE_SECONDS + 1)
+
+    async def play_scheduled_sad_wei(self) -> None:
+        guild = self.get_guild(self.settings.guild_id)
+        if guild is None:
+            log.warning("guild %s is not visible; skipped 23:00 sad wei", self.settings.guild_id)
+            return
+        channels = occupied_voice_channels(guild)
+        if not channels:
+            log.info("23:00 sad wei skipped; nobody is in voice")
+            return
+        path = sound_file(self.settings.sounds_dir, SCHEDULED_SAD_WEI_FILE)
+        channel = random.choice(channels)
+        async with self.voice_lock:
+            await self.play_voice_file(channel, path, label="scheduled sad wei")
+            self.note_voice_play(SCHEDULED_SAD_TRIGGER)
 
     async def post_text_wei(self) -> None:
         async with self.text_lock:
@@ -331,6 +423,9 @@ class HeliosBot(commands.Bot):
         if not sounds:
             raise RuntimeError("no audio files in sounds/")
         path = pick_fresh(sounds, self.last_sound)
+        await self.play_voice_file(channel, path, label="voice wei")
+
+    async def play_voice_file(self, channel: discord.VoiceChannel, path: Path, *, label: str) -> None:
         self.last_sound = path
         existing = channel.guild.voice_client
         voice: discord.VoiceClient | None = (
@@ -359,7 +454,7 @@ class HeliosBot(commands.Bot):
             await asyncio.sleep(0.6)
             if errors:
                 raise errors[0]
-            log.info("voice wei in %s (%s)", channel.name, path.name)
+            log.info("%s in %s (%s)", label, channel.name, path.name)
         finally:
             if voice is not None:
                 try:
@@ -396,22 +491,55 @@ async def wei_command(interaction: discord.Interaction, where: str) -> None:
             await interaction.followup.send("use this in the server", ephemeral=True)
             return
         member = interaction.user if isinstance(interaction.user, discord.Member) else None
-        current = member.voice.channel if member and member.voice else None
-        if isinstance(current, discord.VoiceChannel):
-            target = current
-        else:
-            channels = occupied_voice_channels(guild)
-            target = random.choice(channels) if channels else None
+        target = voice_target_for(member, guild)
         if target is None:
             await interaction.followup.send("nobody is in a voice channel", ephemeral=True)
             return
         async with client.voice_lock:
             await client.play_voice_wei(target)
-            client.last_voice_monotonic = time.monotonic()
+            client.note_voice_play("voice-wei")
         await interaction.followup.send(f"wei in {target.name}", ephemeral=True)
     except Exception:
         log.exception("manual wei failed")
         await interaction.followup.send("wei failed", ephemeral=True)
+
+
+def guild_slash_commands() -> tuple[app_commands.Command, ...]:
+    return (wei_command, sad_wei_command)
+
+
+def register_guild_commands(tree: app_commands.CommandTree, guild_id: int) -> None:
+    guild = discord.Object(id=guild_id)
+    for command in guild_slash_commands():
+        tree.add_command(command, guild=guild)
+
+
+@app_commands.command(name="sad-wei", description="Play the sad wei in voice")
+@app_commands.checks.cooldown(1, 20.0, key=lambda interaction: interaction.guild_id)
+async def sad_wei_command(interaction: discord.Interaction) -> None:
+    client = interaction.client
+    if not isinstance(client, HeliosBot):
+        await interaction.response.send_message("sad wei failed", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        guild = interaction.guild
+        if guild is None:
+            await interaction.followup.send("use this in the server", ephemeral=True)
+            return
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        target = voice_target_for(member, guild)
+        if target is None:
+            await interaction.followup.send("nobody is in a voice channel", ephemeral=True)
+            return
+        path = sound_file(client.settings.sounds_dir, SCHEDULED_SAD_WEI_FILE)
+        async with client.voice_lock:
+            await client.play_voice_file(target, path, label="sad wei")
+            client.note_voice_play("sad-wei")
+        await interaction.followup.send(f"sad wei in {target.name}", ephemeral=True)
+    except Exception:
+        log.exception("manual sad wei failed")
+        await interaction.followup.send("sad wei failed", ephemeral=True)
 
 
 async def on_tree_error(interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
@@ -433,7 +561,10 @@ def main() -> None:
         datefmt="%H:%M:%S",
     )
     logging.getLogger("discord").setLevel(logging.WARNING)
+    if os.environ.get("TEXT_WINDOW_START", "").strip() or os.environ.get("TEXT_WINDOW_END", "").strip():
+        log.info("TEXT_WINDOW_START and TEXT_WINDOW_END are ignored; Helios is active every hour")
     settings = load_settings()
+    log.info("timezone %s; voice wei is active every hour", settings.timezone)
     HeliosBot(settings).run(settings.token, log_handler=None)
 
 

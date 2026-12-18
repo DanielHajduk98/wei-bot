@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent
@@ -52,6 +54,15 @@ def _id_list_env(name: str) -> frozenset[int]:
     return frozenset(ids)
 
 
+def _timezone_name() -> str:
+    name = os.environ.get("TIMEZONE", "").strip() or "Europe/Warsaw"
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        raise SystemExit(f"TIMEZONE must be a timezone name, got {name!r}") from None
+    return name
+
+
 def _float_env(name: str, default: float) -> float:
     raw = os.environ.get(name, "").strip()
     if not raw:
@@ -72,6 +83,7 @@ class Settings:
     watched_user_ids: frozenset[int]
     watched_message_max: int
     weis_per_hour: float
+    timezone: str
     sounds_dir: Path
     wei_path: Path
     ffmpeg_path: str | None
@@ -101,6 +113,7 @@ def load_settings() -> Settings:
         watched_user_ids=_id_list_env("WATCHED_USER_IDS"),
         watched_message_max=watched_message_max,
         weis_per_hour=weis_per_hour,
+        timezone=_timezone_name(),
         sounds_dir=ROOT / "sounds",
         wei_path=ROOT / "wei.json",
         ffmpeg_path=ffmpeg,

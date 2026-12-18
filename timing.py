@@ -6,21 +6,18 @@ import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+SCHEDULED_SAD_WEI_FILE = "from-1m04.mp3"
+SCHEDULED_SAD_HOUR = 23
+SCHEDULED_SAD_MINUTE = 0
+SCHEDULED_SAD_GRACE_SECONDS = 30.0
+SCHEDULED_SAD_TRIGGER = "scheduled-sad-wei"
 
-def in_text_window(now: datetime, start_hour: int, end_hour: int) -> bool:
+
+def voice_allowed(now: datetime) -> bool:
+    """Voice wei has no active-hours window. Any timezone-aware moment is allowed."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
-    minutes = now.hour * 60 + now.minute
-    return start_hour * 60 <= minutes < end_hour * 60
-
-
-def seconds_until_text_window(now: datetime, start_hour: int, end_hour: int) -> float:
-    if in_text_window(now, start_hour, end_hour):
-        return 0
-    start = now.replace(hour=start_hour, minute=0, second=0, microsecond=0)
-    if start <= now:
-        start += timedelta(days=1)
-    return (start - now).total_seconds()
+    return True
 
 
 def text_gap_seconds(weis_per_hour: float) -> float:
@@ -47,3 +44,75 @@ def voice_cadence(weis_per_hour: float) -> VoiceCadence:
     tick = min(300.0, cooldown)
     chance = tick / (mean_gap - cooldown)
     return VoiceCadence(tick_seconds=tick, cooldown_seconds=cooldown, chance=min(1.0, chance))
+
+
+def random_voice_due(
+    now: datetime,
+    *,
+    since_last: float,
+    cadence: VoiceCadence,
+    roll: float,
+) -> bool:
+    """Whether a random voice wei should play. The hour is not a gate."""
+    if not voice_allowed(now):
+        return False
+    if since_last < cadence.cooldown_seconds:
+        return False
+    return roll < cadence.chance
+
+
+def next_daily_clock(now: datetime, hour: int, minute: int = 0) -> datetime:
+    """Next `hour:minute` in `now`'s timezone. Returns `now` when it is exact."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+        raise ValueError("invalid clock time")
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if target < now:
+        target += timedelta(days=1)
+    return target
+
+
+def seconds_until_clock(now: datetime, hour: int, minute: int = 0) -> float:
+    return (next_daily_clock(now, hour, minute) - now).total_seconds()
+
+
+def scheduled_sad_wei_due(
+    now: datetime,
+    *,
+    grace_seconds: float = SCHEDULED_SAD_GRACE_SECONDS,
+) -> bool:
+    """True from 23:00:00 through the grace window, in `now`'s timezone."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    target = now.replace(
+        hour=SCHEDULED_SAD_HOUR,
+        minute=SCHEDULED_SAD_MINUTE,
+        second=0,
+        microsecond=0,
+    )
+    late = (now - target).total_seconds()
+    return 0 <= late <= grace_seconds
+
+
+def should_fire_scheduled_sad_wei(
+    now: datetime,
+    *,
+    since_last: float,
+    cadence: VoiceCadence,
+) -> bool:
+    """23:00 sad wei fires even when the hourly voice budget is already used."""
+    _ = (since_last, cadence)
+    return scheduled_sad_wei_due(now)
+
+
+def scheduled_play_counts_toward_limit(trigger: str) -> bool:
+    """The 23:00 sad wei is outside the 2-per-hour voice budget."""
+    return trigger != SCHEDULED_SAD_TRIGGER
+
+
+def voice_marker_after_play(previous: float, played_at: float, *, counts_toward_limit: bool) -> float:
+    """Cooldown marker. Plays that do not count leave the previous marker in place."""
+    if counts_toward_limit:
+        return played_at
+    return previous

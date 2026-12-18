@@ -23,6 +23,16 @@ def list_sounds(directory: Path) -> list[Path]:
     return sorted(files, key=lambda path: path.name.lower())
 
 
+def sound_file(directory: Path, filename: str) -> Path:
+    """One audio file in `directory`. Rejects path pieces so the name stays a file name."""
+    if not filename or filename in {".", ".."} or "/" in filename or "\\" in filename:
+        raise RuntimeError(f"invalid sound name {filename!r}")
+    path = directory / filename
+    if path.suffix.lower() not in AUDIO_SUFFIXES or not path.is_file():
+        raise RuntimeError(f"missing sound {filename}")
+    return path
+
+
 def load_wei_texts(path: Path) -> list[str]:
     if not path.is_file():
         return []

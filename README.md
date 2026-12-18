@@ -5,8 +5,10 @@ Discord bot inspired by Daitaku Helios. It drops wei in one text channel as peop
 ## What it does
 
 - **Text**: after each wei, rolls a number from `MESSAGE_MIN` to `MESSAGE_MAX` (default 5 to 50). That many new messages in the text channel, not counting Helios, trigger the next random line from `wei.json`.
-- **Voice**, any hour: if a person (not a bot) is in a voice channel, about 2 weis an hour, never twice inside 15 minutes. Joins one occupied channel, plays a random file from `sounds/`, then leaves. The AFK channel is skipped.
+- **Voice**, any hour: if a person (not a bot) is in a voice channel, about 2 weis an hour, never twice inside 15 minutes. Joins one occupied channel, plays a random file from `sounds/`, then leaves. The AFK channel is skipped. There is no active-hours window.
+- **23:00** in `TIMEZONE` (default `Europe/Warsaw`): plays `sounds/from-1m04.mp3` once in an occupied voice channel. That play does not count toward the 2-per-hour limit, and it still runs when the limit is already used up.
 - **`/wei`** `text` or `voice` posts one immediately. Voice plays in your current channel when you are in one.
+- **`/sad-wei`** plays `sounds/from-1m04.mp3` in your current voice channel, or another occupied channel when you are not in one.
 
 Drop more `.mp3`, `.ogg`, `.wav`, `.m4a`, or `.flac` files into `sounds/` for voice. They are picked up without a restart. Text lines live in `wei.json`.
 
