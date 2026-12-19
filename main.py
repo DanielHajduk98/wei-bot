@@ -165,11 +165,16 @@ class HeliosBot(commands.Bot):
         await self.change_presence(activity=discord.Game("wei"))
         guild = self.get_guild(self.settings.guild_id)
         sounds = list_sounds(self.settings.sounds_dir)
+        try:
+            wei_lines = load_wei_texts(self.settings.wei_path)
+        except Exception:
+            log.exception("wei.json failed to load")
+            wei_lines = []
         channel = self.get_channel(self.settings.text_channel_id)
         channel_name = getattr(channel, "name", None) or str(self.settings.text_channel_id)
         guild_name = guild.name if guild else str(self.settings.guild_id)
         log.info(
-            "awake as %s in %s. text #%s after %s messages (each roll is %s-%s). sounds: %s",
+            "awake as %s in %s. text #%s after %s messages (each roll is %s-%s). sounds: %s. wei.json lines: %s",
             self.user,
             guild_name,
             channel_name,
@@ -177,7 +182,10 @@ class HeliosBot(commands.Bot):
             self.settings.message_min,
             self.current_message_max(),
             len(sounds),
+            len(wei_lines),
         )
+        if not wei_lines:
+            log.error("wei.json has no usable lines")
         if ffmpeg_ready(self.ffmpeg):
             log.info("ffmpeg ok: %s", self.ffmpeg)
         else:
