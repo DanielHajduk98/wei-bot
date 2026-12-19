@@ -86,6 +86,7 @@ class Settings:
     timezone: str
     sounds_dir: Path
     wei_path: Path
+    wei67_path: Path
     ffmpeg_path: str | None
 
 
@@ -116,5 +117,6 @@ def load_settings() -> Settings:
         timezone=_timezone_name(),
         sounds_dir=ROOT / "sounds",
         wei_path=ROOT / "wei.json",
+        wei67_path=ROOT / "wei67.json",
         ffmpeg_path=ffmpeg,
     )

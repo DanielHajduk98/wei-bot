@@ -9,8 +9,9 @@ Discord bot inspired by Daitaku Helios. It drops wei in one text channel as peop
 - **23:00** in `TIMEZONE` (default `Europe/Warsaw`): plays `sounds/from-1m04.mp3` once in an occupied voice channel. That play does not count toward the 2-per-hour limit, and it still runs when the limit is already used up.
 - **`/wei`** `text` or `voice` posts one immediately. Voice plays in your current channel when you are in one.
 - **`/sad-wei`** plays `sounds/from-1m04.mp3` in your current voice channel, or another occupied channel when you are not in one.
+- **`/67`** starts a 67 WEI burst in the channel or thread where you run it. Helios posts the first line from `wei67.json` immediately, then 3 to 9 more after every 1 to 5 new messages in that channel. Server-wide cooldown is 30 minutes. The normal `#general` wei counter stays separate.
 
-Drop more `.mp3`, `.ogg`, `.wav`, `.m4a`, or `.flac` files into `sounds/` for voice. They are picked up without a restart. Text lines live in `wei.json`.
+Drop more `.mp3`, `.ogg`, `.wav`, `.m4a`, or `.flac` files into `sounds/` for voice. They are picked up without a restart. Text lines live in `wei.json`, including some ASCII art. `/67` uses `wei67.json`.
 
 ## Setup
 
@@ -20,9 +21,9 @@ Python 3.11+.
 2. Bot page: reset the token. No privileged intents.
 3. Invite (replace `CLIENT_ID`):
 
-   `https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=3181568`
+   `https://discord.com/oauth2/authorize?client_id=CLIENT_ID&scope=bot%20applications.commands&permissions=274881088512`
 
-   Permissions: View Channels, Send Messages, Attach Files, Connect, Speak.
+   Permissions: View Channels, Send Messages, Send Messages in Threads, Attach Files, Connect, Speak.
 
 4. Copy `.env.example` to `.env`. Fill `DISCORD_TOKEN`, `GUILD_ID` (right-click the server icon, Copy Server ID), and `TEXT_CHANNEL_ID` (right-click the channel, Copy Channel ID). Developer Mode has to be on in Discord settings.
 

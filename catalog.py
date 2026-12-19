@@ -33,19 +33,31 @@ def sound_file(directory: Path, filename: str) -> Path:
     return path
 
 
-def load_wei_texts(path: Path) -> list[str]:
+WEI_TEXT_MAX_LENGTH = 200
+WEI67_TEXT_MAX_LENGTH = 2000
+DISCORD_MESSAGE_LIMIT = 2000
+
+
+def wei_line_limit(line: str, max_length: int) -> int:
+    """ASCII code-block entries may use the full Discord message budget."""
+    if line.startswith("```"):
+        return max(max_length, DISCORD_MESSAGE_LIMIT)
+    return max_length
+
+
+def load_wei_texts(path: Path, *, max_length: int = WEI_TEXT_MAX_LENGTH) -> list[str]:
     if not path.is_file():
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, list):
-        raise RuntimeError("wei.json must be a list of strings")
+        raise RuntimeError(f"{path.name} must be a list of strings")
     lines: list[str] = []
     seen: set[str] = set()
     for item in data:
         if not isinstance(item, str):
             continue
         line = item.strip()
-        if not line or len(line) > 200 or line in seen:
+        if not line or len(line) > wei_line_limit(line, max_length) or line in seen:
             continue
         if "@everyone" in line or "@here" in line or "<@" in line:
             continue
