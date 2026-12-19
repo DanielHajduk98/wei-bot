@@ -14,6 +14,10 @@ ASCII_LINE_LIMIT = 30
 CUSTOM_EMOJI = re.compile(r"(?<!<)(?<!<a):([A-Za-z0-9_]{2,32}):")
 # Discord custom emoji markup is longer than the :name: shortcode in wei.json.
 EXPANDED_EMOJI = "<:daitaku:123456789012345678>"
+# Synthetic dedup counters look unnatural in Discord chat.
+SYNTHETIC_TRAILING_ID = re.compile(
+    r"(?:·\s*\d+|WEI ASCII #\d+|WEI 67 #\d+)\s*$"
+)
 
 WARHAMMER_LINES = [
     "WEI IS THE WILL OF THE EMPEROR!!! 💨 :daitaku:",
@@ -198,7 +202,18 @@ def test_wei67_json_loads_cleanly() -> None:
                 assert len(art_line) <= ASCII_LINE_LIMIT, art_line
 
 
+def test_no_synthetic_trailing_ids() -> None:
+    wei67 = json.loads((ROOT / "wei67.json").read_text(encoding="utf-8"))
+    wei = json.loads((ROOT / "wei.json").read_text(encoding="utf-8"))
+    for line in wei67:
+        assert not SYNTHETIC_TRAILING_ID.search(line), line
+    for line in wei:
+        if line.startswith("```"):
+            assert not SYNTHETIC_TRAILING_ID.search(line), line
+
+
 if __name__ == "__main__":
     test_wei_json_loads_cleanly()
     test_wei67_json_loads_cleanly()
+    test_no_synthetic_trailing_ids()
     print("catalog ok")
