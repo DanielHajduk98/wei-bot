@@ -8,7 +8,6 @@ import os
 import random
 import re
 import time
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -17,8 +16,16 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from catalog import WEI67_TEXT_MAX_LENGTH, list_sounds, load_wei_texts, pick_fresh, sound_file
+from catalog import (
+    WEI67_TEXT_MAX_LENGTH,
+    list_sounds,
+    load_wei_texts,
+    pick_distinct,
+    pick_fresh,
+    sound_file,
+)
 from config import Settings, load_settings
+from holidays import HolidaySpec, holiday_for_day, load_holiday_spec, pick_text_wei_line
 from media import ffmpeg_executable, ffmpeg_ready
 from timing import (
     SCHEDULED_SAD_GRACE_SECONDS,
@@ -51,20 +58,11 @@ async def wait_for_voice_encryption(voice: discord.VoiceClient, timeout: float =
 CUSTOM_EMOJI = re.compile(r"(?<!<)(?<!<a):([A-Za-z0-9_]{2,32}):")
 _missing_emojis: set[str] = set()
 
-WEI67_BURST_MIN = 4
-WEI67_BURST_MAX = 10
-WEI67_GAP_MIN = 1
-WEI67_GAP_MAX = 5
+WEI67_SEND_MIN = 5
+WEI67_SEND_MAX = 7
+WEI67_DELAY_MIN = 0.6
+WEI67_DELAY_MAX = 1.0
 WEI67_COOLDOWN_SECONDS = 1800.0
-
-
-@dataclass
-class Wei67Burst:
-    channel_id: int
-    remaining: int
-    messages_seen: int
-    message_target: int
-    total: int
 
 
 def format_wei67_cooldown(remaining: float) -> str:
@@ -207,11 +205,27 @@ class HeliosBot(commands.Bot):
         self.messages_seen = 0
         self.watched_present = False
         self.message_target = random.randint(settings.message_min, settings.message_max)
-        self.wei67_burst: Wei67Burst | None = None
         self.wei67_cooldown_until = 0.0
         self.ffmpeg = ffmpeg_executable(settings.ffmpeg_path)
+        self.rng = random.Random()
+        self.sleep = asyncio.sleep
+        self.now_override: datetime | None = None
+        self.holiday_spec = self._load_holidays()
         register_guild_commands(self.tree, settings.guild_id)
         self.tree.error(on_tree_error)
+
+    def _load_holidays(self) -> HolidaySpec:
+        try:
+            spec = load_holiday_spec(
+                self.settings.holidays_path,
+                root=self.settings.holidays_path.parent,
+            )
+        except Exception:
+            log.exception("wei_holidays.json failed to load")
+            return HolidaySpec(timezone=self.settings.timezone, holidays=(), calendar={}, catalogs={})
+        loaded = sum(1 for lines in spec.catalogs.values() if lines)
+        log.info("holiday catalogs loaded: %s", loaded)
+        return spec
 
     async def setup_hook(self) -> None:
         guild = discord.Object(id=self.settings.guild_id)
@@ -265,6 +279,26 @@ class HeliosBot(commands.Bot):
             log.error("wei.json has no usable lines")
         if not wei67_lines:
             log.error("wei67.json has no usable lines")
+        loaded_holidays = sum(1 for lines in self.holiday_spec.catalogs.values() if lines)
+        today = self._clock()
+        active = holiday_for_day(
+            self.holiday_spec,
+            today,
+            timezone=self.settings.timezone,
+        )
+        if active is None:
+            log.info(
+                "holiday catalogs loaded: %s. no holiday active for %s",
+                loaded_holidays,
+                today.date().isoformat(),
+            )
+        else:
+            log.info(
+                "holiday catalogs loaded: %s. holiday active for %s: %s",
+                loaded_holidays,
+                today.date().isoformat(),
+                active.id,
+            )
         if ffmpeg_ready(self.ffmpeg):
             log.info("ffmpeg ok: %s", self.ffmpeg)
         else:
@@ -349,7 +383,6 @@ class HeliosBot(commands.Bot):
     async def on_message(self, message: discord.Message) -> None:
         if self.user is None or message.author.id == self.user.id:
             return
-        handled_by_burst = await self._handle_wei67_message(message)
         if message.channel.id != self.settings.text_channel_id:
             return
         if message.author.id in self.settings.watched_user_ids:
@@ -357,8 +390,6 @@ class HeliosBot(commands.Bot):
                 self.watched_present = True
                 log.info("watched user here, text wei max is %s", self.current_message_max())
             self._clamp_message_target()
-        if handled_by_burst:
-            return
         should_send = False
         async with self.text_lock:
             self.messages_seen += 1
@@ -372,37 +403,6 @@ class HeliosBot(commands.Bot):
                 await self.post_text_wei()
             except Exception:
                 log.exception("text wei failed")
-
-    async def _handle_wei67_message(self, message: discord.Message) -> bool:
-        """Count a burst-channel message. True when the normal #general counter must skip it."""
-        if getattr(message.author, "bot", False):
-            return False
-        fire = False
-        async with self.wei67_lock:
-            burst = self.wei67_burst
-            if burst is None or message.channel.id != burst.channel_id:
-                return False
-            burst.messages_seen += 1
-            if burst.messages_seen >= burst.message_target:
-                burst.remaining -= 1
-                burst.messages_seen = 0
-                fire = True
-                if burst.remaining <= 0:
-                    self.wei67_burst = None
-                    log.info("67 burst finished in channel %s", burst.channel_id)
-                else:
-                    burst.message_target = random.randint(WEI67_GAP_MIN, WEI67_GAP_MAX)
-                    log.info(
-                        "next 67 wei after %s messages (%s left)",
-                        burst.message_target,
-                        burst.remaining,
-                    )
-        if fire:
-            try:
-                await self.post_wei67(message.channel)
-            except Exception:
-                log.exception("67 wei failed")
-        return True
 
     async def voice_loop(self) -> None:
         await self.wait_until_ready()
@@ -442,6 +442,8 @@ class HeliosBot(commands.Bot):
                 await asyncio.sleep(60)
 
     def _clock(self) -> datetime:
+        if self.now_override is not None:
+            return self.now_override
         return datetime.now(ZoneInfo(self.settings.timezone))
 
     def note_voice_play(self, trigger: str) -> None:
@@ -529,74 +531,74 @@ class HeliosBot(commands.Bot):
             raise RuntimeError("67 can only post in a server text channel or thread")
         return resolved  # type: ignore[return-value]
 
-    async def pick_wei67_line(self, guild: discord.Guild) -> str:
-        texts = self.load_wei67_texts()
-        if not texts:
-            raise RuntimeError("wei67.json has no lines")
-        content = pick_fresh(texts, self.last_wei67_line)
-        self.last_wei67_line = content
-        return await self.with_custom_emojis(guild, content)
+    def wei67_inter_message_delay(self) -> float:
+        return self.rng.uniform(WEI67_DELAY_MIN, WEI67_DELAY_MAX)
 
-    async def post_wei67(self, channel: discord.abc.Messageable) -> None:
-        target = await self.resolve_wei67_channel(channel)
-        guild = target.guild
-        async with self.wei67_lock:
-            content = await self.pick_wei67_line(guild)
-        await target.send(content=content)
-        log.info("67 wei in #%s", getattr(target, "name", target.id))
-
-    async def start_wei67_burst(self, channel: discord.abc.Messageable) -> str:
-        """Roll a fresh burst, reset #general if needed, and return the opening line."""
-        remaining_cooldown = self.wei67_cooldown_remaining()
-        if remaining_cooldown > 0:
-            raise RuntimeError(f"/67 is cooling down, {format_wei67_cooldown(remaining_cooldown)}")
-        total = random.randint(WEI67_BURST_MIN, WEI67_BURST_MAX)
-        remaining = total - 1
-        gap = random.randint(WEI67_GAP_MIN, WEI67_GAP_MAX)
-        guild = channel.guild
+    async def claim_wei67_lines(self, guild: discord.Guild) -> list[str]:
+        """Take the cooldown and return 5-7 distinct rendered wei67 lines."""
         async with self.wei67_lock:
             remaining_cooldown = self.wei67_cooldown_remaining()
             if remaining_cooldown > 0:
                 raise RuntimeError(
                     f"/67 is cooling down, {format_wei67_cooldown(remaining_cooldown)}"
                 )
-            content = await self.pick_wei67_line(guild)
-            self.wei67_burst = Wei67Burst(
-                channel_id=channel.id,
-                remaining=remaining,
-                messages_seen=0,
-                message_target=gap,
-                total=total,
-            )
+            texts = self.load_wei67_texts()
+            if not texts:
+                raise RuntimeError("wei67.json has no lines")
+            count = self.rng.randint(WEI67_SEND_MIN, WEI67_SEND_MAX)
+            picked = pick_distinct(texts, count, rng=self.rng)
+            rendered: list[str] = []
+            for line in picked:
+                rendered.append(await self.with_custom_emojis(guild, line))
+            self.last_wei67_line = picked[-1]
             self.wei67_cooldown_until = time.monotonic() + WEI67_COOLDOWN_SECONDS
-        if channel.id == self.settings.text_channel_id:
-            async with self.text_lock:
-                self.messages_seen = 0
-        log.info(
-            "67 burst started in #%s: %s messages, next after %s",
-            getattr(channel, "name", channel.id),
-            total,
-            gap,
+        log.info("67 sent %s lines", len(rendered))
+        return rendered
+
+    async def send_wei67_rest(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.abc.Messageable,
+        lines: list[str],
+    ) -> None:
+        target = await self.resolve_wei67_channel(channel)
+        for line in lines:
+            await self.sleep(self.wei67_inter_message_delay())
+            try:
+                await target.send(content=line)
+            except Exception:
+                log.exception("67 channel send failed, falling back to followup")
+                await interaction.followup.send(line)
+
+    def choose_normal_text_wei(self) -> tuple[str, str]:
+        """One automatic or `/wei text` line, with holiday mix when a holiday is active."""
+        wei_lines = load_wei_texts(self.settings.wei_path)
+        if not wei_lines:
+            raise RuntimeError("wei.json has no lines")
+        return pick_text_wei_line(
+            spec=self.holiday_spec,
+            wei_lines=wei_lines,
+            previous=self.last_line,
+            when=self._clock(),
+            timezone=self.settings.timezone,
+            rng=self.rng,
         )
-        return content
 
     async def post_text_wei(self) -> None:
         async with self.text_lock:
             channel = self.get_channel(self.settings.text_channel_id)
             if channel is None:
                 channel = await self.fetch_channel(self.settings.text_channel_id)
-            if not isinstance(channel, discord.TextChannel):
+            guild = getattr(channel, "guild", None)
+            if guild is None or not hasattr(channel, "send"):
                 raise RuntimeError(
                     f"TEXT_CHANNEL_ID {self.settings.text_channel_id} is not a server text channel"
                 )
-            texts = load_wei_texts(self.settings.wei_path)
-            if not texts:
-                raise RuntimeError("wei.json has no lines")
-            content = pick_fresh(texts, self.last_line)
+            content, catalog_id = self.choose_normal_text_wei()
             self.last_line = content
-            content = await self.with_custom_emojis(channel.guild, content)
+            content = await self.with_custom_emojis(guild, content)
             await channel.send(content=content)
-            log.info("text wei in #%s", channel.name)
+            log.info("text wei in #%s from %s", getattr(channel, "name", channel.id), catalog_id)
 
     async def with_custom_emojis(self, guild: discord.Guild, text: str) -> str:
         if ":" not in text:
@@ -699,7 +701,7 @@ async def wei_command(interaction: discord.Interaction, where: str) -> None:
         await interaction.followup.send("wei failed", ephemeral=True)
 
 
-@app_commands.command(name="67", description="Start a 67 WEI burst in this channel")
+@app_commands.command(name="67", description="Drop a handful of 67 weis in this channel")
 async def wei67_command(interaction: discord.Interaction) -> None:
     client = interaction.client
     if not isinstance(client, HeliosBot):
@@ -732,13 +734,17 @@ async def wei67_command(interaction: discord.Interaction) -> None:
         )
         return
     try:
-        content = await client.start_wei67_burst(channel)  # type: ignore[arg-type]
+        lines = await client.claim_wei67_lines(guild)
     except Exception:
-        log.exception("67 burst failed to start")
+        log.exception("67 failed to start")
         if not interaction.response.is_done():
             await interaction.response.send_message("67 failed", ephemeral=True)
         return
-    await interaction.response.send_message(content)
+    await interaction.response.send_message(lines[0])
+    try:
+        await client.send_wei67_rest(interaction, channel, lines[1:])  # type: ignore[arg-type]
+    except Exception:
+        log.exception("67 follow-up send failed")
 
 
 def guild_slash_commands() -> tuple[app_commands.Command, ...]:
