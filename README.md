@@ -9,9 +9,10 @@ Discord bot inspired by Daitaku Helios. It drops wei in one text channel as peop
 - **23:00** in `TIMEZONE` (default `Europe/Warsaw`): plays `sounds/from-1m04.mp3` once in an occupied voice channel. That play does not count toward the 2-per-hour limit, and it still runs when the limit is already used up.
 - **`/wei`** `text` or `voice` posts one immediately. Voice plays in your current channel when you are in one.
 - **`/sad-wei`** plays `sounds/from-1m04.mp3` in your current voice channel, or another occupied channel when you are not in one.
-- **`/67`** starts a 67 WEI burst in the channel or thread where you run it. Helios posts the first line from `wei67.json` immediately, then 3 to 9 more after every 1 to 5 new messages in that channel. Server-wide cooldown is 30 minutes. The normal `#general` wei counter stays separate.
+- **`/67`** posts 5 to 7 distinct lines from `wei67.json` immediately in the channel or thread where you run it. Server-wide cooldown is 30 minutes. The normal `#general` wei counter keeps counting as usual.
+- **Holiday modes**: on dates listed in `wei_holidays.json`, each normal text wei (automatic counter and `/wei text`) draws from that day's holiday catalog with the holiday's `recommended_mix`, otherwise from `wei.json`. `/67` always uses `wei67.json`. Quiet days are ignored.
 
-Drop more `.mp3`, `.ogg`, `.wav`, `.m4a`, or `.flac` files into `sounds/` for voice. They are picked up without a restart. Text lines live in `wei.json`, including some ASCII art. `/67` uses `wei67.json`.
+Drop more `.mp3`, `.ogg`, `.wav`, `.m4a`, or `.flac` files into `sounds/` for voice. They are picked up without a restart. Text lines live in `wei.json`, including some ASCII art. `/67` uses `wei67.json`. Holiday lines live in `wei_*.json` catalogs referenced by `wei_holidays.json`.
 
 ## Setup
 

@@ -1,0 +1,399 @@
+{
+  "version": 1,
+  "timezone": "Europe/Warsaw",
+  "how_to_use": [
+    "Every day, compute today's date in `timezone`. If it appears in `calendar`, that holiday is active for the whole local day (00:00-23:59).",
+    "While a holiday is active, each time the bot posts a wei, pick from the holiday file with probability `recommended_mix`, otherwise from wei.json (so holidays feel like a flavour, not a takeover).",
+    "`/67` burst mode is unaffected and keeps using wei67.json (or tell me if you want 67-flavoured holiday variants).",
+    "Easter-based dates are computed with the Gregorian Easter algorithm; you can use `resolved_dates` directly instead of re-implementing it.",
+    "If two holidays ever share a date, the higher `priority` wins (no overlaps exist for 2026-2060, see `overlaps_2026_2060`)."
+  ],
+  "holidays": [
+    {
+      "id": "christmas",
+      "file": "wei_christmas.json",
+      "entries": 420,
+      "name_en": "Christmas (Wigilia & Boże Narodzenie)",
+      "name_pl": "Wigilia i Boże Narodzenie",
+      "rule": {
+        "fixed_month_day": [
+          "12-24",
+          "12-25",
+          "12-26"
+        ]
+      },
+      "recommended_mix": 0.7,
+      "priority": 90,
+      "notes": "Wigilia (Dec 24) has been a statutory day off in Poland since 2025. Polsat airs 'Kevin sam w domu' on Dec 24 at 20:00 (repeat on Dec 25) - the Home Alone lines are written for this.",
+      "resolved_dates": {
+        "2026": [
+          "2026-12-24",
+          "2026-12-25",
+          "2026-12-26"
+        ],
+        "2027": [
+          "2027-12-24",
+          "2027-12-25",
+          "2027-12-26"
+        ],
+        "2028": [
+          "2028-12-24",
+          "2028-12-25",
+          "2028-12-26"
+        ],
+        "2029": [
+          "2029-12-24",
+          "2029-12-25",
+          "2029-12-26"
+        ],
+        "2030": [
+          "2030-12-24",
+          "2030-12-25",
+          "2030-12-26"
+        ],
+        "2031": [
+          "2031-12-24",
+          "2031-12-25",
+          "2031-12-26"
+        ],
+        "2032": [
+          "2032-12-24",
+          "2032-12-25",
+          "2032-12-26"
+        ]
+      }
+    },
+    {
+      "id": "newyear",
+      "file": "wei_newyear.json",
+      "entries": 320,
+      "name_en": "New Year (Sylwester & Nowy Rok)",
+      "name_pl": "Sylwester i Nowy Rok",
+      "rule": {
+        "fixed_month_day": [
+          "12-31",
+          "01-01"
+        ]
+      },
+      "recommended_mix": 0.7,
+      "priority": 90,
+      "notes": "Includes a couple of Kevin-in-New-York gags for Jan 1.",
+      "resolved_dates": {
+        "2026": [
+          "2026-01-01",
+          "2026-12-31"
+        ],
+        "2027": [
+          "2027-01-01",
+          "2027-12-31"
+        ],
+        "2028": [
+          "2028-01-01",
+          "2028-12-31"
+        ],
+        "2029": [
+          "2029-01-01",
+          "2029-12-31"
+        ],
+        "2030": [
+          "2030-01-01",
+          "2030-12-31"
+        ],
+        "2031": [
+          "2031-01-01",
+          "2031-12-31"
+        ],
+        "2032": [
+          "2032-01-01",
+          "2032-12-31"
+        ]
+      }
+    },
+    {
+      "id": "halloween",
+      "file": "wei_halloween.json",
+      "entries": 320,
+      "name_en": "Halloween",
+      "name_pl": "Halloween",
+      "rule": {
+        "fixed_month_day": [
+          "10-31"
+        ]
+      },
+      "recommended_mix": 0.6,
+      "priority": 80,
+      "notes": "Only Oct 31 on purpose. Nov 1 (Wszystkich Świętych) and Nov 2 (Zaduszki) are solemn in Poland - see quiet_days.",
+      "resolved_dates": {
+        "2026": [
+          "2026-10-31"
+        ],
+        "2027": [
+          "2027-10-31"
+        ],
+        "2028": [
+          "2028-10-31"
+        ],
+        "2029": [
+          "2029-10-31"
+        ],
+        "2030": [
+          "2030-10-31"
+        ],
+        "2031": [
+          "2031-10-31"
+        ],
+        "2032": [
+          "2032-10-31"
+        ]
+      }
+    },
+    {
+      "id": "easter",
+      "file": "wei_easter.json",
+      "entries": 320,
+      "name_en": "Easter (Holy Saturday & Easter Sunday)",
+      "name_pl": "Wielka Sobota i Wielkanoc",
+      "rule": {
+        "days_relative_to_easter_sunday": [
+          -1,
+          0
+        ]
+      },
+      "recommended_mix": 0.6,
+      "priority": 80,
+      "notes": "Western (Gregorian) Easter, which is what Poland uses. Good Friday is intentionally left as plain wei.json.",
+      "resolved_dates": {
+        "2026": [
+          "2026-04-04",
+          "2026-04-05"
+        ],
+        "2027": [
+          "2027-03-27",
+          "2027-03-28"
+        ],
+        "2028": [
+          "2028-04-15",
+          "2028-04-16"
+        ],
+        "2029": [
+          "2029-03-31",
+          "2029-04-01"
+        ],
+        "2030": [
+          "2030-04-20",
+          "2030-04-21"
+        ],
+        "2031": [
+          "2031-04-12",
+          "2031-04-13"
+        ],
+        "2032": [
+          "2032-03-27",
+          "2032-03-28"
+        ]
+      }
+    },
+    {
+      "id": "dyngus",
+      "file": "wei_dyngus.json",
+      "entries": 140,
+      "name_en": "Easter Monday (Śmigus-dyngus)",
+      "name_pl": "Lany Poniedziałek / Śmigus-dyngus",
+      "rule": {
+        "days_relative_to_easter_sunday": [
+          1
+        ]
+      },
+      "recommended_mix": 0.6,
+      "priority": 80,
+      "notes": "Water-fight day, so it gets its own wet-themed file.",
+      "resolved_dates": {
+        "2026": [
+          "2026-04-06"
+        ],
+        "2027": [
+          "2027-03-29"
+        ],
+        "2028": [
+          "2028-04-17"
+        ],
+        "2029": [
+          "2029-04-02"
+        ],
+        "2030": [
+          "2030-04-22"
+        ],
+        "2031": [
+          "2031-04-14"
+        ],
+        "2032": [
+          "2032-03-29"
+        ]
+      }
+    },
+    {
+      "id": "fatthursday",
+      "file": "wei_fatthursday.json",
+      "entries": 150,
+      "name_en": "Fat Thursday (Tłusty Czwartek)",
+      "name_pl": "Tłusty Czwartek",
+      "rule": {
+        "days_relative_to_easter_sunday": [
+          -52
+        ]
+      },
+      "recommended_mix": 0.6,
+      "priority": 70,
+      "notes": "Last Thursday before Lent: 52 days before Easter Sunday. Pączki day.",
+      "resolved_dates": {
+        "2026": [
+          "2026-02-12"
+        ],
+        "2027": [
+          "2027-02-04"
+        ],
+        "2028": [
+          "2028-02-24"
+        ],
+        "2029": [
+          "2029-02-08"
+        ],
+        "2030": [
+          "2030-02-28"
+        ],
+        "2031": [
+          "2031-02-20"
+        ],
+        "2032": [
+          "2032-02-05"
+        ]
+      }
+    },
+    {
+      "id": "mikolajki",
+      "file": "wei_mikolajki.json",
+      "entries": 150,
+      "name_en": "St Nicholas Day (Mikołajki)",
+      "name_pl": "Mikołajki",
+      "rule": {
+        "fixed_month_day": [
+          "12-06"
+        ]
+      },
+      "recommended_mix": 0.5,
+      "priority": 60,
+      "notes": "Kids (and adults) find small gifts in their boots/shoes.",
+      "resolved_dates": {
+        "2026": [
+          "2026-12-06"
+        ],
+        "2027": [
+          "2027-12-06"
+        ],
+        "2028": [
+          "2028-12-06"
+        ],
+        "2029": [
+          "2029-12-06"
+        ],
+        "2030": [
+          "2030-12-06"
+        ],
+        "2031": [
+          "2031-12-06"
+        ],
+        "2032": [
+          "2032-12-06"
+        ]
+      }
+    }
+  ],
+  "calendar": {
+    "2026-01-01": "newyear",
+    "2026-02-12": "fatthursday",
+    "2026-04-04": "easter",
+    "2026-04-05": "easter",
+    "2026-04-06": "dyngus",
+    "2026-10-31": "halloween",
+    "2026-12-06": "mikolajki",
+    "2026-12-24": "christmas",
+    "2026-12-25": "christmas",
+    "2026-12-26": "christmas",
+    "2026-12-31": "newyear",
+    "2027-01-01": "newyear",
+    "2027-02-04": "fatthursday",
+    "2027-03-27": "easter",
+    "2027-03-28": "easter",
+    "2027-03-29": "dyngus",
+    "2027-10-31": "halloween",
+    "2027-12-06": "mikolajki",
+    "2027-12-24": "christmas",
+    "2027-12-25": "christmas",
+    "2027-12-26": "christmas",
+    "2027-12-31": "newyear",
+    "2028-01-01": "newyear",
+    "2028-02-24": "fatthursday",
+    "2028-04-15": "easter",
+    "2028-04-16": "easter",
+    "2028-04-17": "dyngus",
+    "2028-10-31": "halloween",
+    "2028-12-06": "mikolajki",
+    "2028-12-24": "christmas",
+    "2028-12-25": "christmas",
+    "2028-12-26": "christmas",
+    "2028-12-31": "newyear",
+    "2029-01-01": "newyear",
+    "2029-02-08": "fatthursday",
+    "2029-03-31": "easter",
+    "2029-04-01": "easter",
+    "2029-04-02": "dyngus",
+    "2029-10-31": "halloween",
+    "2029-12-06": "mikolajki",
+    "2029-12-24": "christmas",
+    "2029-12-25": "christmas",
+    "2029-12-26": "christmas",
+    "2029-12-31": "newyear",
+    "2030-01-01": "newyear",
+    "2030-02-28": "fatthursday",
+    "2030-04-20": "easter",
+    "2030-04-21": "easter",
+    "2030-04-22": "dyngus",
+    "2030-10-31": "halloween",
+    "2030-12-06": "mikolajki",
+    "2030-12-24": "christmas",
+    "2030-12-25": "christmas",
+    "2030-12-26": "christmas",
+    "2030-12-31": "newyear",
+    "2031-01-01": "newyear",
+    "2031-02-20": "fatthursday",
+    "2031-04-12": "easter",
+    "2031-04-13": "easter",
+    "2031-04-14": "dyngus",
+    "2031-10-31": "halloween",
+    "2031-12-06": "mikolajki",
+    "2031-12-24": "christmas",
+    "2031-12-25": "christmas",
+    "2031-12-26": "christmas",
+    "2031-12-31": "newyear",
+    "2032-01-01": "newyear",
+    "2032-02-05": "fatthursday",
+    "2032-03-27": "easter",
+    "2032-03-28": "easter",
+    "2032-03-29": "dyngus",
+    "2032-10-31": "halloween",
+    "2032-12-06": "mikolajki",
+    "2032-12-24": "christmas",
+    "2032-12-25": "christmas",
+    "2032-12-26": "christmas",
+    "2032-12-31": "newyear"
+  },
+  "quiet_days": {
+    "dates_fixed_month_day": [
+      "11-01",
+      "11-02"
+    ],
+    "names": "Wszystkich Świętych (All Saints' Day) and Zaduszki (All Souls' Day)",
+    "suggestion": "No holiday file on purpose. Consider lowering the normal wei frequency or pausing it - these are days of remembrance in Poland. Your call, so this is only a suggestion."
+  },
+  "overlaps_2026_2060": []
+}

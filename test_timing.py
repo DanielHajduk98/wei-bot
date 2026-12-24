@@ -1,8 +1,10 @@
 """Schedule checks. Run: python test_timing.py"""
 
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from holidays import holiday_for_day, load_holiday_spec
 import timing
 from timing import (
     SCHEDULED_SAD_TRIGGER,
@@ -145,9 +147,22 @@ def test_scheduled_sad_wei_skips_hourly_limit() -> None:
     assert not should_fire_scheduled_sad_wei(other_hour, since_last=10_000, cadence=cadence)
 
 
+def test_holiday_uses_local_warsaw_date() -> None:
+    spec = load_holiday_spec(Path(__file__).resolve().parent / "wei_holidays.json")
+    before_midnight_utc = datetime(2026, 12, 23, 23, 30, tzinfo=ZoneInfo("UTC"))
+    active = holiday_for_day(spec, before_midnight_utc, timezone="Europe/Warsaw")
+    assert active is not None
+    assert active.id == "christmas"
+    ordinary = datetime(2026, 12, 23, 12, 0, tzinfo=WARSAW)
+    assert holiday_for_day(spec, ordinary, timezone="Europe/Warsaw") is None
+    quiet = datetime(2026, 11, 1, 12, 0, tzinfo=WARSAW)
+    assert holiday_for_day(spec, quiet, timezone="Europe/Warsaw") is None
+
+
 if __name__ == "__main__":
     test_active_hours_removed()
     test_rates()
     test_sad_wei_clock()
     test_scheduled_sad_wei_skips_hourly_limit()
+    test_holiday_uses_local_warsaw_date()
     print("timing ok")

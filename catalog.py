@@ -35,6 +35,7 @@ def sound_file(directory: Path, filename: str) -> Path:
 
 WEI_TEXT_MAX_LENGTH = 200
 WEI67_TEXT_MAX_LENGTH = 2000
+HOLIDAY_TEXT_MAX_LENGTH = 2000
 DISCORD_MESSAGE_LIMIT = 2000
 
 
@@ -66,6 +67,26 @@ def load_wei_texts(path: Path, *, max_length: int = WEI_TEXT_MAX_LENGTH) -> list
     return lines
 
 
-def pick_fresh(items: list[TItem], previous: TItem | None) -> TItem:
+def pick_fresh(
+    items: list[TItem],
+    previous: TItem | None,
+    rng: random.Random | None = None,
+) -> TItem:
     pool = [item for item in items if item != previous] or items
-    return random.choice(pool)
+    chooser = rng.choice if rng is not None else random.choice
+    return chooser(pool)
+
+
+def pick_distinct(
+    items: list[TItem],
+    count: int,
+    rng: random.Random | None = None,
+) -> list[TItem]:
+    """`count` unique items, or every item when the catalog is smaller."""
+    if count < 1:
+        raise ValueError("count must be at least 1")
+    if not items:
+        raise ValueError("items must not be empty")
+    take = min(count, len(items))
+    sampler = rng.sample if rng is not None else random.sample
+    return list(sampler(items, take))

@@ -87,6 +87,7 @@ class Settings:
     sounds_dir: Path
     wei_path: Path
     wei67_path: Path
+    holidays_path: Path
     ffmpeg_path: str | None
 
 
@@ -118,5 +119,6 @@ def load_settings() -> Settings:
         sounds_dir=ROOT / "sounds",
         wei_path=ROOT / "wei.json",
         wei67_path=ROOT / "wei67.json",
+        holidays_path=ROOT / "wei_holidays.json",
         ffmpeg_path=ffmpeg,
     )
